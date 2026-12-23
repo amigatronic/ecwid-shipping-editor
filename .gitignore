@@ -1,0 +1,5 @@
+# Store data exported from Ecwid must never be committed
+catalog_*.csv
+*_updated.csv
+*_shipping_changes.csv
+ecwid_shipping_method_names.json

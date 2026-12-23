@@ -1,0 +1,5 @@
+[
+  { "id": "1001-1700000000001", "title": "Standard courier", "fulfilmentType": "shipping" },
+  { "id": "1002-1700000000002", "title": "Express courier", "fulfilmentType": "shipping" },
+  { "id": "1003-1700000000003", "title": "Local pickup", "fulfilmentType": "pickup" }
+]

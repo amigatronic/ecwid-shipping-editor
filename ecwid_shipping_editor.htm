@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<!--
+  Ecwid shipping editor
+  Copyright 2026 Furio
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ecwid shipping editor</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f5f7;--panel:#fff;--text:#18222d;--muted:#5c6b7a;--line:#cfd7df;--accent:#1565c0;--changed:#fff1c2;--warn:#a84300}
+@media (prefers-color-scheme:dark){:root{--bg:#141a21;--panel:#1d2530;--text:#e6ebf0;--muted:#9aa8b7;--line:#354252;--accent:#6fb1ff;--changed:#4a3d0c;--warn:#ffab70}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.4 "Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
+header{position:sticky;top:0;z-index:2;background:var(--panel);border-bottom:1px solid var(--line);padding:10px 16px}
+h1{font-size:18px;margin:0 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+input,select,textarea,button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:4px 8px}
+button{cursor:pointer;border-color:var(--accent);color:var(--accent)}
+button:disabled{opacity:.4;cursor:default}
+#status{color:var(--muted)}
+#warning{color:var(--warn);font-weight:600}
+table{width:100%;border-collapse:collapse;background:var(--panel)}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600}
+td textarea{width:100%;min-width:240px;height:62px;resize:vertical;font:12px Consolas,monospace}
+.wrap{overflow-x:auto;padding:0 16px 16px}
+.changed{background:var(--changed)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px}
+.chip{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:0 4px 0 8px;font-size:12px;white-space:nowrap}
+.chip.unnamed{color:var(--muted);font-family:Consolas,monospace}
+.chip button{border:0;background:none;padding:0 4px;color:var(--muted)}
+.add{margin-top:4px;font-size:12px}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;max-width:90vw;max-height:85vh;overflow:auto}
+dialog h2{font-size:16px;margin:0 0 6px}
+.hint{color:var(--muted);max-width:70ch;margin:0 0 8px}
+#methodsBody input{width:100%;min-width:220px}
+#methodsBody td:first-child{font:12px Consolas,monospace;word-break:break-all;max-width:360px}
+.thumb{display:block;width:64px;height:64px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:4px}
+.thumb:hover{position:relative;transform:scale(3);transform-origin:top left;z-index:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>Ecwid shipping editor</h1>
+  <div class="row">
+    <input type="file" id="file" accept=".csv">
+    <button id="saveChanges" disabled>Save changes only (for import)</button>
+    <button id="saveFull" disabled>Save full CSV</button>
+    <button id="methodsBtn">Shipping method names</button>
+    <span id="status">Load your Ecwid catalog CSV.</span>
+  </div>
+  <div class="row">
+    <input type="search" id="search" placeholder="Search ID, SKU, name or method" size="30">
+    <select id="typeFilter"><option value="">All shipping types</option></select>
+    <label><input type="checkbox" id="changedOnly"> Changed only</label>
+  </div>
+  <div class="row">
+    <span>Apply to selected rows:</span>
+    <select id="bulkField">
+      <option value="0">Shipping type</option>
+      <option value="1">Black list</option>
+      <option value="2">White list</option>
+    </select>
+    <input id="bulkValue" placeholder="Value (comma separated IDs or method names; replaces the list)" size="50">
+    <button id="bulkApply" disabled>Apply</button>
+  </div>
+  <div id="warning" role="alert"></div>
+</header>
+<div class="wrap">
+  <table>
+    <thead><tr>
+      <th><input type="checkbox" id="selectAll" title="Select all visible rows"></th>
+      <th>Image</th><th>Product ID / SKU / name</th><th>Shipping type</th><th>Black list</th><th>White list</th>
+    </tr></thead>
+    <tbody id="body"></tbody>
+  </table>
+</div>
+<dialog id="methodsDialog">
+  <h2>Shipping method names</h2>
+  <p class="hint">The Ecwid CSV contains only method IDs. Type a name next to each ID, or import the response of the Ecwid REST API call GET /profile/shippingOptions?responseFields=id,title (a JSON array of id/title pairs). Names are saved in this browser and can be exported as JSON.</p>
+  <table>
+    <thead><tr><th>ID</th><th>Name</th><th>In black lists</th><th>In white lists</th></tr></thead>
+    <tbody id="methodsBody"></tbody>
+  </table>
+  <div class="row">
+    <input id="newId" placeholder="New method ID" size="40">
+    <input id="newName" placeholder="Name" size="24">
+    <button id="addMethod">Add</button>
+  </div>
+  <div class="row">
+    <button id="exportNames">Export names (JSON)</button>
+    <button id="importNames">Import names...</button>
+    <input type="file" id="importFile" accept=".json" hidden>
+    <button id="closeMethods">Close</button>
+  </div>
+</dialog>
+<script>
+'use strict';
+const ID = 'product_internal_id';
+const FIELDS = ['product_shipping_type', 'product_shipping_black_list', 'product_shipping_white_list'];
+const TYPES = ['GLOBAL_METHODS', 'SELECTED_METHODS', 'FLAT_RATE', 'FREE_SHIPPING'];
+
+/* CSV helpers: raw cells are kept, so untouched data is written back exactly as loaded. */
+const unquote = s => s.startsWith('"') ? s.slice(1, -1).replace(/""/g, '"') : s;
+const quote = s => /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+
+function parseCsv(text) {
+  const token = /("[^"]*(?:""[^"]*)*"|[^,\r\n]*)(,|\r\n|\n|\r|$)/y;
+  const rows = [];
+  let cells = [];
+  while (token.lastIndex < text.length || cells.length) {
+    const at = token.lastIndex;
+    const m = token.exec(text);
+    if (!m) throw new Error('Malformed CSV near character ' + at);
+    cells.push(m[1]);
+    if (m[2] !== ',') {
+      rows.push({ cells, eol: m[2] });
+      cells = [];
+    }
+  }
+  return rows;
+}
+
+const serialize = rows => rows.map(r => r.cells.join(',') + r.eol).join('');
+const normalizeList = s => s.split(/[,;\s]+/).filter(Boolean).join(',');
+
+/* State */
+let rows = [], products = [], columns = [], idColumn = -1, fileName = '', dirty = false;
+
+const $ = id => document.getElementById(id);
+const isChanged = (p, i) => p.values[i] !== p.original[i];
+const productChanged = p => FIELDS.some((_, i) => isChanged(p, i));
+
+function loadText(text) {
+  const parsed = parseCsv(text);
+  const header = parsed[0].cells.map(c => unquote(c.replace(/^\uFEFF/, '')));
+  const required = ['type', ID, 'product_sku', 'product_name', ...FIELDS];
+  const missing = required.filter(n => !header.includes(n));
+  if (missing.length) throw new Error('Missing columns: ' + missing.join(', '));
+  const col = n => header.indexOf(n);
+  rows = parsed;
+  idColumn = col(ID);
+  columns = FIELDS.map(col);
+  products = rows.slice(1)
+    .filter(r => unquote(r.cells[col('type')] ?? '') === 'product')
+    .map(row => {
+      const values = columns.map(c => unquote(row.cells[c] ?? ''));
+      return {
+        row, values, original: [...values],
+        id: unquote(row.cells[idColumn]),
+        sku: unquote(row.cells[col('product_sku')]),
+        name: unquote(row.cells[col('product_name')]),
+        image: unquote(row.cells[col('product_media_main_image_url')] ?? '')
+      };
+    });
+}
+
+/* Shipping method names: stored in this browser, exportable as JSON. */
+const NAMES_KEY = 'ecwidShippingMethodNames';
+let names = {};
+try { names = JSON.parse(localStorage.getItem(NAMES_KEY) || '{}'); } catch (e) { names = {}; }
+const saveNames = () => {
+  try { localStorage.setItem(NAMES_KEY, JSON.stringify(names)); } catch (e) { /* storage unavailable */ }
+};
+const splitList = s => normalizeList(s).split(',').filter(Boolean);
+const idByName = t => Object.keys(names).find(id => names[id].toLowerCase() === t.toLowerCase());
+const shortId = id => id.length > 14 ? id.slice(0, 12) + '\u2026' : id;
+
+function methodIds() {
+  const ids = new Set(Object.keys(names));
+  for (const p of products) for (const i of [1, 2]) {
+    splitList(p.values[i]).forEach(id => ids.add(id));
+    splitList(p.original[i]).forEach(id => ids.add(id));
+  }
+  return [...ids].sort();
+}
+
+function renderChips(p, i) {
+  p.chips[i].replaceChildren(...splitList(p.values[i]).map(id => {
+    const chip = document.createElement('span');
+    chip.className = 'chip' + (names[id] ? '' : ' unnamed');
+    chip.title = id;
+    chip.append(names[id] || shortId(id));
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '\u00d7';
+    remove.title = 'Remove';
+    remove.onclick = () => {
+      setValue(p, i, splitList(p.values[i]).filter(v => v !== id).join(','));
+      updateStatus();
+    };
+    chip.append(remove);
+    return chip;
+  }));
+}
+
+const refreshChips = () => products.forEach(p => {
+  for (const i of [1, 2]) {
+    renderChips(p, i);
+    fillAdd(p.adds[i]);
+  }
+});
+
+function setValue(p, i, value) {
+  if (i > 0) {
+    value = normalizeList(value);
+    if (value === normalizeList(p.original[i])) value = p.original[i];
+  }
+  p.values[i] = value;
+  p.row.cells[columns[i]] = quote(value);
+  dirty = true;
+  p.controls[i].value = value;
+  p.tds[i].classList.toggle('changed', isChanged(p, i));
+  if (i > 0) renderChips(p, i);
+}
+
+function fillAdd(select) {
+  const ids = methodIds().sort((a, b) => (names[a] || a).localeCompare(names[b] || b));
+  select.replaceChildren(new Option('+ add method', ''),
+    ...ids.map(id => new Option(names[id] || shortId(id), id)));
+}
+
+function buildRow(p) {
+  const tr = document.createElement('tr');
+  const cell = child => {
+    const td = document.createElement('td');
+    td.append(child);
+    tr.append(td);
+    return td;
+  };
+  p.check = document.createElement('input');
+  p.check.type = 'checkbox';
+  p.check.onchange = updateStatus;
+  cell(p.check);
+
+  const thumb = document.createElement('img');
+  thumb.className = 'thumb';
+  thumb.loading = 'lazy';
+  thumb.referrerPolicy = 'no-referrer';
+  thumb.alt = '';
+  thumb.onerror = () => { thumb.style.visibility = 'hidden'; };
+  if (p.image) thumb.src = p.image; else thumb.style.visibility = 'hidden';
+  cell(thumb);
+
+  const info = document.createElement('div');
+  for (const text of [p.id, p.sku, p.name]) {
+    const line = document.createElement('div');
+    line.textContent = text;
+    info.append(line);
+  }
+  cell(info);
+
+  p.controls = [];
+  p.tds = [];
+  p.chips = [];
+  p.adds = [];
+  FIELDS.forEach((field, i) => {
+    const control = document.createElement(i === 0 ? 'select' : 'textarea');
+    if (i === 0) {
+      for (const t of new Set([...TYPES, p.values[0]])) control.add(new Option(t || '(empty)', t));
+    }
+    control.value = p.values[i];
+    control.setAttribute('aria-label', field + ' ' + p.id);
+    control.onchange = () => { setValue(p, i, control.value); updateStatus(); };
+    p.controls[i] = control;
+    if (i === 0) {
+      p.tds[0] = cell(control);
+      return;
+    }
+    const box = document.createElement('div');
+    p.chips[i] = document.createElement('div');
+    p.chips[i].className = 'chips';
+    const add = document.createElement('select');
+    add.className = 'add';
+    add.setAttribute('aria-label', 'Add method to ' + field + ' ' + p.id);
+    p.adds[i] = add;
+    fillAdd(add);
+    add.onchange = () => {
+      if (add.value && !splitList(p.values[i]).includes(add.value)) {
+        setValue(p, i, p.values[i] + ',' + add.value);
+        updateStatus();
+      }
+      fillAdd(add);
+    };
+    box.append(p.chips[i], control, add);
+    p.tds[i] = cell(box);
+    renderChips(p, i);
+  });
+  p.tr = tr;
+  return tr;
+}
+
+function applyFilter() {
+  const q = $('search').value.trim().toLowerCase();
+  const type = $('typeFilter').value;
+  for (const p of products) {
+    p.tr.hidden = !(
+      (!q || [p.id, p.sku, p.name, ...splitList(p.values[1] + ',' + p.values[2]).map(id => names[id] || id)]
+        .join(' ').toLowerCase().includes(q)) &&
+      (!type || p.values[0] === type) &&
+      (!$('changedOnly').checked || productChanged(p))
+    );
+  }
+  updateStatus();
+}
+
+function updateStatus() {
+  const changed = products.filter(productChanged);
+  const visible = products.filter(p => !p.tr.hidden).length;
+  const selected = products.filter(p => p.check.checked).length;
+  $('status').textContent =
+    `${fileName}: ${products.length} products, ${visible} shown, ${selected} selected, ${changed.length} changed`;
+  $('saveChanges').disabled = !changed.length;
+  $('saveFull').disabled = !products.length;
+  $('bulkApply').disabled = !selected;
+  const cleared = changed.filter(p => [1, 2].some(i => p.original[i] && !p.values[i])).length;
+  $('warning').textContent = cleared
+    ? `${cleared} product(s) have an emptied list: Ecwid ignores blank list cells on import, so clear those in the Ecwid admin.`
+    : '';
+}
+
+function saveFile(text, name, type) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], { type }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function download(text, name) {
+  saveFile(text, name, 'text/csv;charset=utf-8');
+  dirty = false;
+}
+
+$('file').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  if (dirty && !window.confirm('Discard unsaved changes?')) return;
+  try {
+    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    loadText(decoder.decode(await file.arrayBuffer()));
+  } catch (error) {
+    $('warning').textContent = 'Cannot load file: ' + error.message;
+    return;
+  }
+  fileName = file.name;
+  dirty = false;
+  $('body').replaceChildren(...products.map(buildRow));
+  $('typeFilter').replaceChildren(new Option('All shipping types', ''),
+    ...TYPES.map(t => new Option(t, t)));
+  $('selectAll').checked = false;
+  applyFilter();
+};
+
+$('search').oninput = applyFilter;
+$('typeFilter').onchange = applyFilter;
+$('changedOnly').onchange = applyFilter;
+
+$('selectAll').onchange = e => {
+  for (const p of products) p.check.checked = e.target.checked && !p.tr.hidden;
+  updateStatus();
+};
+
+$('bulkApply').onclick = () => {
+  const i = Number($('bulkField').value);
+  let value = $('bulkValue').value.trim();
+  if (i > 0) {
+    value = value.split(/[,;]+/).map(t => t.trim()).filter(Boolean).map(t => idByName(t) || t).join(',');
+  }
+  if (i === 0) {
+    value = value.toUpperCase();
+    if (!TYPES.includes(value)) {
+      window.alert('Shipping type must be one of: ' + TYPES.join(', '));
+      return;
+    }
+  }
+  const targets = products.filter(p => p.check.checked);
+  const hidden = targets.filter(p => p.tr.hidden).length;
+  const note = hidden ? ` (${hidden} of them hidden by the filter)` : '';
+  if (!window.confirm(`Apply to ${targets.length} selected product(s)${note}?`)) return;
+  targets.forEach(p => setValue(p, i, value));
+  updateStatus();
+};
+
+$('saveFull').onclick = () => download(serialize(rows), fileName.replace(/\.csv$/i, '') + '_updated.csv');
+
+$('saveChanges').onclick = () => {
+  const header = ['type', ID, ...FIELDS].join(',');
+  const lines = products.filter(productChanged).map(p =>
+    ['product', p.id, ...p.values].map(quote).join(','));
+  download([header, ...lines].join('\n') + '\n', fileName.replace(/\.csv$/i, '') + '_shipping_changes.csv');
+};
+
+function renderMethods() {
+  $('methodsBody').replaceChildren(...methodIds().map(id => {
+    const tr = document.createElement('tr');
+    const input = document.createElement('input');
+    input.value = names[id] || '';
+    input.placeholder = 'Name for this method';
+    input.oninput = () => {
+      const name = input.value.trim();
+      if (name) names[id] = name; else delete names[id];
+      saveNames();
+      refreshChips();
+    };
+    const count = i => products.filter(p => splitList(p.values[i]).includes(id)).length;
+    for (const content of [id, input, count(1), count(2)]) {
+      const td = document.createElement('td');
+      td.append(content);
+      tr.append(td);
+    }
+    return tr;
+  }));
+}
+
+$('methodsBtn').onclick = () => { renderMethods(); $('methodsDialog').showModal(); };
+$('closeMethods').onclick = () => $('methodsDialog').close();
+
+$('addMethod').onclick = () => {
+  const id = $('newId').value.trim();
+  const name = $('newName').value.trim();
+  if (!id || !name) return;
+  names[id] = name;
+  saveNames();
+  $('newId').value = $('newName').value = '';
+  renderMethods();
+  refreshChips();
+};
+
+$('exportNames').onclick = () =>
+  saveFile(JSON.stringify(names, null, 2), 'ecwid_shipping_method_names.json', 'application/json');
+
+$('importNames').onclick = () => $('importFile').click();
+$('importFile').onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    const pairs = Array.isArray(data)
+      ? data.map(item => [item.id, item.title])
+      : Object.entries(data);
+    for (const [id, name] of pairs) {
+      if (typeof id === 'string' && typeof name === 'string' && name.trim()) names[id] = name.trim();
+    }
+    saveNames();
+    renderMethods();
+    refreshChips();
+  } catch (error) {
+    window.alert('Cannot import names: ' + error.message);
+  }
+};
+
+window.onbeforeunload = e => { if (dirty) e.preventDefault(); };
+</script>
+</body>
+</html>
