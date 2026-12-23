@@ -56,6 +56,6 @@ The complete instructions, with screenshots, are in [docs/Ecwid_Shipping_Editor_
 
 ## License
 
-Copyright 2026 Furio. Licensed under the [Apache License 2.0](LICENSE).
+Copyright 2026 Arky - amigatronic.com. Licensed under the [Apache License 2.0](LICENSE).
 
 This project is not affiliated with or endorsed by Ecwid or Lightspeed.
